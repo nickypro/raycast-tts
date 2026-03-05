@@ -1,0 +1,8 @@
+node_modules/
+.claude/
+*.onnx
+*.bin
+server/.venv/
+server/__pycache__/
+logs/
+*.log

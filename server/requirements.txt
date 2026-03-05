@@ -1,0 +1,6 @@
+piper-tts
+fastapi
+uvicorn[standard]
+sounddevice
+numpy
+websockets
