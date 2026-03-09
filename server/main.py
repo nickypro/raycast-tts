@@ -18,7 +18,12 @@ AVAILABLE_VOICES = [
     "en_US-lessac-high",
     "en_US-ljspeech-high",
     "en_GB-cori-high",
+    "en_US-glados-high",
     "en_US-kristin-medium",
+    "en_US-hfc_female-medium",
+    "en_GB-alba-medium",
+    "en_GB-jenny_dioco-medium",
+    "en_US-pda-medium",
 ]
 
 # ── globals ──────────────────────────────────────────────────────────────────
