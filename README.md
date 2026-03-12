@@ -76,6 +76,15 @@ Four voices are available out of the box (downloaded on first use):
 
 Switch voices from the dropdown in the extension. Additional voices can be added by downloading `.onnx` + `.onnx.json` files from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) to `~/.local/share/piper/voices/` and adding the name to `AVAILABLE_VOICES` in `server/main.py`.
 
+## Testing
+
+Core logic (word detection, shorthand expansion, formatting) is extracted into `src/logic.ts` and tested with [vitest](https://vitest.dev/).
+
+```bash
+export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
+npm test
+```
+
 ## Speech log
 
 Lines are saved to a log file at Raycast's extension support path when you press Enter or close the extension. The log persists across sessions and shows recent entries below the text input with timestamps.
