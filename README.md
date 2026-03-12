@@ -4,22 +4,33 @@ Real-time on-device text-to-speech Raycast extension powered by [Piper](https://
 
 ## How it works
 
-- Type in the text area — each word is spoken aloud when you press space
-- Fast typing batches words into phrases for better prosody
-- Press **Enter** to log the current line (saved with timestamp) and clear the input
-- Press **⏎** (submit) to speak the full text as one utterance
-- Press **⌘⇧X** to stop playback and clear
-- Closing the extension saves any remaining text to the log
+A Python WebSocket server runs locally and synthesizes speech using Piper ONNX models. The Raycast extension sends text over the socket — no audio transfer, no file I/O, no process spawning. Audio plays directly via `sounddevice`.
 
-Architecture: a Python server synthesizes speech and plays it directly via `sounddevice`. The Raycast extension communicates over WebSocket, sending only text — no audio transfer, no file I/O, no process spawning.
+There are two modes:
+
+- **Realtime mode** (default) — each word is spoken as soon as you press space. Fast typing batches words into phrases for better prosody. Editing a word re-speaks only the changed word after a short debounce.
+- **Sentence mode** — text is spoken all at once when you press Enter.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| **Space** | Speaks the completed word (realtime mode) |
+| **Enter** | Logs the line and clears input; speaks the line in sentence mode |
+| **⌘R** | Speak the full text area as one utterance |
+| **⌘M** | Toggle between realtime and sentence mode |
+| **⌘]** / **⌘[** | Next / previous voice |
+| **⌘⇧X** | Stop playback and clear |
+| **⌘L** | Replay a line from the speech log |
 
 ## Setup
 
 ### Prerequisites
 
+- macOS
 - Python 3.10+
 - Node.js 22+ (`brew install node@22`)
-- Raycast
+- [Raycast](https://raycast.com)
 
 ### Install
 
@@ -63,6 +74,10 @@ npm run dev
 
 Then open Raycast and search for **"Speak As You Type"**.
 
+## Shorthands
+
+Common abbreviations are automatically expanded before speaking. For example, typing "idk" will be spoken as "I don't know". Edit `shorthands.json` in the project root to add or change mappings. Matching is case-insensitive.
+
 ## Voices
 
 Four voices are available out of the box (downloaded on first use):
@@ -74,7 +89,24 @@ Four voices are available out of the box (downloaded on first use):
 | Cori | High | British | Soft, warm |
 | Kristin | Medium | US | Conversational |
 
-Switch voices from the dropdown in the extension. Additional voices can be added by downloading `.onnx` + `.onnx.json` files from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) to `~/.local/share/piper/voices/` and adding the name to `AVAILABLE_VOICES` in `server/main.py`.
+Switch voices with **⌘]** / **⌘[**. Additional voices can be added by downloading `.onnx` + `.onnx.json` files from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) to `~/.local/share/piper/voices/` and adding the name to `AVAILABLE_VOICES` in `server/main.py`.
+
+## Speech log
+
+Lines are saved to a log file at Raycast's extension support path when you press Enter or close the extension. The log persists across sessions and shows recent entries below the text input with timestamps. Use **⌘L** to replay any logged line.
+
+## Project structure
+
+```
+src/
+  speak.tsx      — Raycast extension UI and WebSocket client
+  logic.ts       — Pure functions (word detection, shorthand expansion)
+  logic.test.ts  — Unit tests
+server/
+  main.py        — Python WebSocket server + Piper TTS synthesis
+shorthands.json  — Abbreviation → expansion mappings
+vitest.config.ts — Test runner config
+```
 
 ## Testing
 
@@ -84,7 +116,3 @@ Core logic (word detection, shorthand expansion, formatting) is extracted into `
 export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
 npm test
 ```
-
-## Speech log
-
-Lines are saved to a log file at Raycast's extension support path when you press Enter or close the extension. The log persists across sessions and shows recent entries below the text input with timestamps.
