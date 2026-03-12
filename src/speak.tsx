@@ -3,9 +3,11 @@ import { useRef, useState, useCallback, useEffect } from "react";
 import { appendFileSync, mkdirSync, existsSync, readFileSync } from "fs";
 import path from "path";
 import WS from "ws";
+import { expandWords, formatTimeFull, detectWordsToSpeak } from "./logic";
 
 const WS_URL = "ws://127.0.0.1:7860/ws";
 const DEBOUNCE_MS = 50;
+const EDIT_DEBOUNCE_MS = 400;
 const LOG_DIR = path.join(environment.supportPath, "logs");
 const LOG_FILE = path.join(LOG_DIR, "speech-log.txt");
 const MAX_VISIBLE_LOG = 20;
@@ -20,15 +22,6 @@ function loadShorthands(): Record<string, string> {
 }
 
 const shorthands = loadShorthands();
-
-function expandWord(word: string): string {
-  const lower = word.toLowerCase();
-  return shorthands[lower] ?? word;
-}
-
-function expandWords(words: string[]): string[] {
-  return words.map(expandWord);
-}
 
 const VOICE_LABELS: Record<string, string> = {
   "en_US-lessac-high": "Lessac (US, high)",
@@ -45,14 +38,6 @@ const VOICE_LABELS: Record<string, string> = {
 interface LogEntry {
   timestamp: string;
   text: string;
-}
-
-function formatTime(date: Date): string {
-  return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-}
-
-function formatTimeFull(date: Date): string {
-  return date.toISOString().replace("T", " ").substring(0, 19);
 }
 
 function appendToLogFile(text: string) {
@@ -169,7 +154,7 @@ export default function SpeakCommand() {
       });
       return;
     }
-    ws.send(JSON.stringify({ action: "speak", words: expandWords(words) }));
+    ws.send(JSON.stringify({ action: "speak", words: expandWords(words, shorthands) }));
   }, []);
 
   const flushPending = useCallback(() => {
@@ -189,7 +174,7 @@ export default function SpeakCommand() {
           if (line) {
             if (mode === "sentence") {
               // Sentence mode: speak the whole line on Enter
-              const expanded = expandWords(line.split(/\s+/)).join(" ");
+              const expanded = expandWords(line.split(/\s+/), shorthands).join(" ");
               const ws = wsRef.current;
               if (ws?.readyState === WS.OPEN) {
                 ws.send(JSON.stringify({ action: "speak_full", text: expanded }));
@@ -220,27 +205,27 @@ export default function SpeakCommand() {
 
       // Word-by-word speech only in realtime mode
       if (mode === "realtime") {
-        const allWords = value.split(/\s+/).filter(Boolean);
-        const endsWithSpace = /\s$/.test(value);
-        const completedWords = endsWithSpace ? allWords : allWords.slice(0, -1);
-        const prev = spokenWords.current;
+        const { newWords, editedWords, completedWords } = detectWordsToSpeak(value, spokenWords.current);
 
-        const toSpeak: string[] = [];
-        for (let i = 0; i < completedWords.length; i++) {
-          if (i >= prev.length || completedWords[i] !== prev[i]) {
-            toSpeak.push(completedWords[i]);
+        if (debounceTimer.current) clearTimeout(debounceTimer.current);
+
+        if (editedWords.length > 0) {
+          // Editing: clear pending queue and stop server audio, then wait longer before speaking
+          pendingWords.current = [...editedWords];
+          const ws = wsRef.current;
+          if (ws?.readyState === WS.OPEN) {
+            ws.send(JSON.stringify({ action: "stop" }));
           }
-        }
-
-        if (toSpeak.length > 0) {
-          pendingWords.current.push(...toSpeak);
           spokenWords.current = [...completedWords];
-
-          if (debounceTimer.current) clearTimeout(debounceTimer.current);
+          debounceTimer.current = setTimeout(flushPending, EDIT_DEBOUNCE_MS);
+        } else if (newWords.length > 0) {
+          // New words appended: use normal fast debounce
+          pendingWords.current.push(...newWords);
+          spokenWords.current = [...completedWords];
           debounceTimer.current = setTimeout(flushPending, DEBOUNCE_MS);
         }
 
-        if (completedWords.length < prev.length) {
+        if (completedWords.length < spokenWords.current.length) {
           spokenWords.current = [...completedWords];
         }
       }
@@ -284,7 +269,7 @@ export default function SpeakCommand() {
             onAction={() => {
               const trimmed = text.trim();
               if (!trimmed) return;
-              const expanded = expandWords(trimmed.split(/\s+/)).join(" ");
+              const expanded = expandWords(trimmed.split(/\s+/), shorthands).join(" ");
               const ws = wsRef.current;
               if (ws?.readyState === WS.OPEN) {
                 ws.send(JSON.stringify({ action: "speak_full", text: expanded }));
@@ -330,6 +315,27 @@ export default function SpeakCommand() {
             shortcut={{ modifiers: ["cmd"], key: "[" }}
             onAction={() => cycleVoice(-1)}
           />
+          {log.length > 0 && (
+            <ActionPanel.Submenu title="Replay Log" icon={Icon.Clock} shortcut={{ modifiers: ["cmd"], key: "l" }}>
+              {log.slice().reverse().map((entry, i) => {
+                const time = entry.timestamp.substring(11, 16);
+                return (
+                  <Action
+                    key={i}
+                    title={`${time}  ${entry.text.length > 60 ? entry.text.substring(0, 57) + "…" : entry.text}`}
+                    icon={Icon.Play}
+                    onAction={() => {
+                      const expanded = expandWords(entry.text.split(/\s+/), shorthands).join(" ");
+                      const ws = wsRef.current;
+                      if (ws?.readyState === WS.OPEN) {
+                        ws.send(JSON.stringify({ action: "speak_full", text: expanded }));
+                      }
+                    }}
+                  />
+                );
+              })}
+            </ActionPanel.Submenu>
+          )}
         </ActionPanel>
       }
     >
