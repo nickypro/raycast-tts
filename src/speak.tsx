@@ -1,9 +1,10 @@
 import { ActionPanel, Action, Form, showToast, Toast, Icon, environment } from "@raycast/api";
 import { useRef, useState, useCallback, useEffect } from "react";
-import { appendFileSync, mkdirSync, existsSync, readFileSync } from "fs";
+import { appendFileSync, mkdirSync, existsSync } from "fs";
 import path from "path";
 import WS from "ws";
 import { expandWords, formatTimeFull, detectWordsToSpeak } from "./logic";
+import shorthands from "../shorthands.json";
 
 const WS_URL = "ws://127.0.0.1:7860/ws";
 const DEBOUNCE_MS = 50;
@@ -11,17 +12,6 @@ const EDIT_DEBOUNCE_MS = 400;
 const LOG_DIR = path.join(environment.supportPath, "logs");
 const LOG_FILE = path.join(LOG_DIR, "speech-log.txt");
 const MAX_VISIBLE_LOG = 20;
-const SHORTHANDS_FILE = path.join(__dirname, "..", "shorthands.json");
-
-function loadShorthands(): Record<string, string> {
-  try {
-    return JSON.parse(readFileSync(SHORTHANDS_FILE, "utf-8"));
-  } catch {
-    return {};
-  }
-}
-
-const shorthands = loadShorthands();
 
 const VOICE_LABELS: Record<string, string> = {
   "en_US-lessac-high": "Lessac (US, high)",
