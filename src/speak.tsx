@@ -27,12 +27,10 @@ const VOICE_LABELS: Record<string, string> = {
   "en_US-lessac-high": "Lessac (US, high)",
   "en_US-ljspeech-high": "LJ Speech (US, high)",
   "en_GB-cori-high": "Cori (GB, high)",
-  "en_US-glados-high": "GLaDOS (US, high)",
   "en_US-kristin-medium": "Kristin (US, med)",
   "en_US-hfc_female-medium": "HFC Female (US, med)",
   "en_GB-alba-medium": "Alba (GB, med)",
   "en_GB-jenny_dioco-medium": "Jenny (GB, med)",
-  "en_US-pda-medium": "Subnautica PDA (US, med)",
 };
 
 interface LogEntry {
@@ -72,6 +70,7 @@ export default function SpeakCommand() {
   const [log, setLog] = useState<LogEntry[]>(() => loadRecentLog());
   const spokenWords = useRef<string[]>([]);
   const pendingWords = useRef<string[]>([]);
+  const preConnectQueue = useRef<string[][]>([]); // Queue of word arrays to send once connected
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsRef = useRef<WS | null>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -106,6 +105,14 @@ export default function SpeakCommand() {
       ws.on("open", () => {
         setConnected(true);
         showToast({ style: Toast.Style.Success, title: "TTS Server Connected" });
+        // Flush any words that were queued before connection
+        if (preConnectQueue.current.length > 0) {
+          const allQueuedWords = preConnectQueue.current.flat();
+          preConnectQueue.current = [];
+          if (allQueuedWords.length > 0) {
+            ws.send(JSON.stringify({ action: "speak", words: expandWords(allQueuedWords, shorthands) }));
+          }
+        }
       });
 
       ws.on("message", (data) => {
@@ -147,11 +154,8 @@ export default function SpeakCommand() {
     if (!words.length) return;
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WS.OPEN) {
-      showToast({
-        style: Toast.Style.Failure,
-        title: "TTS Server Unavailable",
-        message: "Start: cd server && python main.py",
-      });
+      // Queue words to be sent once connected
+      preConnectQueue.current.push(words);
       return;
     }
     ws.send(JSON.stringify({ action: "speak", words: expandWords(words, shorthands) }));

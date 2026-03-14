@@ -80,7 +80,7 @@ Common abbreviations are automatically expanded before speaking. For example, ty
 
 ## Voices
 
-Four voices are available out of the box (downloaded on first use):
+Seven voices are available out of the box (downloaded on first use):
 
 | Voice | Quality | Accent | Style |
 |-------|---------|--------|-------|
@@ -88,6 +88,9 @@ Four voices are available out of the box (downloaded on first use):
 | LJ Speech | High | US | Polished, audiobook |
 | Cori | High | British | Soft, warm |
 | Kristin | Medium | US | Conversational |
+| HFC Female | Medium | US | Natural, expressive |
+| Alba | Medium | British | Gentle, clear |
+| Jenny | Medium | British | Warm, friendly |
 
 Switch voices with **⌘]** / **⌘[**. Additional voices can be added by downloading `.onnx` + `.onnx.json` files from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) to `~/.local/share/piper/voices/` and adding the name to `AVAILABLE_VOICES` in `server/main.py`.
 
