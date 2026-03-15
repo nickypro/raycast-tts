@@ -3,6 +3,7 @@ node_modules/
 *.onnx
 *.bin
 server/.venv/
+server/venv/
 server/__pycache__/
 logs/
 *.log
