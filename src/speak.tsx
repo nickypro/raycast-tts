@@ -1,6 +1,16 @@
-import { ActionPanel, Action, Form, showToast, Toast, Icon, environment } from "@raycast/api";
+import {
+  ActionPanel,
+  Action,
+  Form,
+  showToast,
+  Toast,
+  Icon,
+  environment,
+  getPreferenceValues,
+  Keyboard,
+} from "@raycast/api";
 import { useRef, useState, useCallback, useEffect } from "react";
-import { appendFileSync, mkdirSync, existsSync } from "fs";
+import { appendFileSync, mkdirSync, existsSync, readFileSync } from "fs";
 import path from "path";
 import WS from "ws";
 import { expandWords, formatTimeFull, detectWordsToSpeak } from "./logic";
@@ -9,6 +19,7 @@ import shorthands from "../shorthands.json";
 const WS_URL = "ws://127.0.0.1:7860/ws";
 const DEBOUNCE_MS = 50;
 const EDIT_DEBOUNCE_MS = 400;
+const REALTIME_WORD_SPEED = 0.7;
 const LOG_DIR = path.join(environment.supportPath, "logs");
 const LOG_FILE = path.join(LOG_DIR, "speech-log.txt");
 const MAX_VISIBLE_LOG = 20;
@@ -22,6 +33,10 @@ const VOICE_LABELS: Record<string, string> = {
   "en_GB-alba-medium": "Alba (GB, med)",
   "en_GB-jenny_dioco-medium": "Jenny (GB, med)",
 };
+
+interface Preferences {
+  enableLogging: boolean;
+}
 
 interface LogEntry {
   timestamp: string;
@@ -54,34 +69,56 @@ function loadRecentLog(): LogEntry[] {
 }
 
 export default function SpeakCommand() {
+  const { enableLogging = true } = getPreferenceValues<Preferences>();
   const [text, setText] = useState("");
   const [voice, setVoice] = useState("en_US-lessac-high");
   const [availableVoices, setAvailableVoices] = useState<string[]>([]);
-  const [log, setLog] = useState<LogEntry[]>(() => loadRecentLog());
+  const [log, setLog] = useState<LogEntry[]>(() =>
+    enableLogging ? loadRecentLog() : [],
+  );
   const spokenWords = useRef<string[]>([]);
   const pendingWords = useRef<string[]>([]);
-  const preConnectQueue = useRef<string[][]>([]); // Queue of word arrays to send once connected
+  const preConnectQueue = useRef<Array<{ words: string[]; speed?: number }>>(
+    [],
+  ); // Queue of word arrays to send once connected
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsRef = useRef<WS | null>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const textRef = useRef("");
   const [connected, setConnected] = useState(false);
   const [mode, setMode] = useState<"realtime" | "sentence">("realtime");
+  const [loggingEnabled, setLoggingEnabled] = useState(enableLogging);
+  const loggingEnabledRef = useRef(enableLogging);
 
-  const commitLine = useCallback((line: string) => {
-    const trimmed = line.trim();
-    if (!trimmed) return;
-    appendToLogFile(trimmed);
-    const entry: LogEntry = { timestamp: formatTimeFull(new Date()), text: trimmed };
-    setLog((prev) => [...prev.slice(-(MAX_VISIBLE_LOG - 1)), entry]);
-  }, []);
+  const commitLine = useCallback(
+    (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      if (loggingEnabled) {
+        appendToLogFile(trimmed);
+        const entry: LogEntry = {
+          timestamp: formatTimeFull(new Date()),
+          text: trimmed,
+        };
+        setLog((prev) => [...prev.slice(-(MAX_VISIBLE_LOG - 1)), entry]);
+      }
+    },
+    [loggingEnabled],
+  );
+
+  // Keep logging ref in sync
+  useEffect(() => {
+    loggingEnabledRef.current = loggingEnabled;
+  }, [loggingEnabled]);
 
   // Save remaining text on unmount
   useEffect(() => {
     return () => {
-      const remaining = textRef.current.trim();
-      if (remaining) {
-        appendToLogFile(remaining);
+      if (loggingEnabledRef.current) {
+        const remaining = textRef.current.trim();
+        if (remaining) {
+          appendToLogFile(remaining);
+        }
       }
     };
   }, []);
@@ -94,13 +131,24 @@ export default function SpeakCommand() {
 
       ws.on("open", () => {
         setConnected(true);
-        showToast({ style: Toast.Style.Success, title: "TTS Server Connected" });
+        showToast({
+          style: Toast.Style.Success,
+          title: "TTS Server Connected",
+        });
         // Flush any words that were queued before connection
         if (preConnectQueue.current.length > 0) {
-          const allQueuedWords = preConnectQueue.current.flat();
+          const queuedItems = preConnectQueue.current;
           preConnectQueue.current = [];
-          if (allQueuedWords.length > 0) {
-            ws.send(JSON.stringify({ action: "speak", words: expandWords(allQueuedWords, shorthands) }));
+          for (const item of queuedItems) {
+            if (item.words.length > 0) {
+              ws.send(
+                JSON.stringify({
+                  action: "speak",
+                  words: expandWords(item.words, shorthands),
+                  speed: item.speed,
+                }),
+              );
+            }
           }
         }
       });
@@ -140,20 +188,26 @@ export default function SpeakCommand() {
     };
   }, [connect]);
 
-  const sendWords = useCallback((words: string[]) => {
+  const sendWords = useCallback((words: string[], speed?: number) => {
     if (!words.length) return;
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WS.OPEN) {
       // Queue words to be sent once connected
-      preConnectQueue.current.push(words);
+      preConnectQueue.current.push({ words, speed });
       return;
     }
-    ws.send(JSON.stringify({ action: "speak", words: expandWords(words, shorthands) }));
+    ws.send(
+      JSON.stringify({
+        action: "speak",
+        words: expandWords(words, shorthands),
+        speed,
+      }),
+    );
   }, []);
 
   const flushPending = useCallback(() => {
     if (pendingWords.current.length > 0) {
-      sendWords(pendingWords.current);
+      sendWords(pendingWords.current, REALTIME_WORD_SPEED);
       pendingWords.current = [];
     }
   }, [sendWords]);
@@ -168,10 +222,14 @@ export default function SpeakCommand() {
           if (line) {
             if (mode === "sentence") {
               // Sentence mode: speak the whole line on Enter
-              const expanded = expandWords(line.split(/\s+/), shorthands).join(" ");
+              const expanded = expandWords(line.split(/\s+/), shorthands).join(
+                " ",
+              );
               const ws = wsRef.current;
               if (ws?.readyState === WS.OPEN) {
-                ws.send(JSON.stringify({ action: "speak_full", text: expanded }));
+                ws.send(
+                  JSON.stringify({ action: "speak_full", text: expanded }),
+                );
               }
             } else {
               // Realtime mode: speak any remaining unspoken words
@@ -199,7 +257,10 @@ export default function SpeakCommand() {
 
       // Word-by-word speech only in realtime mode
       if (mode === "realtime") {
-        const { newWords, editedWords, completedWords } = detectWordsToSpeak(value, spokenWords.current);
+        const { newWords, editedWords, completedWords } = detectWordsToSpeak(
+          value,
+          spokenWords.current,
+        );
 
         if (debounceTimer.current) clearTimeout(debounceTimer.current);
 
@@ -231,14 +292,18 @@ export default function SpeakCommand() {
     (direction: 1 | -1) => {
       if (availableVoices.length === 0) return;
       const idx = availableVoices.indexOf(voice);
-      const next = (idx + direction + availableVoices.length) % availableVoices.length;
+      const next =
+        (idx + direction + availableVoices.length) % availableVoices.length;
       const newVoice = availableVoices[next];
       setVoice(newVoice);
       const ws = wsRef.current;
       if (ws?.readyState === WS.OPEN) {
         ws.send(JSON.stringify({ action: "set_voice", voice: newVoice }));
       }
-      showToast({ style: Toast.Style.Success, title: VOICE_LABELS[newVoice] ?? newVoice });
+      showToast({
+        style: Toast.Style.Success,
+        title: VOICE_LABELS[newVoice] ?? newVoice,
+      });
     },
     [voice, availableVoices],
   );
@@ -259,14 +324,19 @@ export default function SpeakCommand() {
           <Action
             title="Speak Full Text"
             icon={Icon.SpeechBubbleActive}
-            shortcut={{ modifiers: ["cmd"], key: "r" }}
+            shortcut={Keyboard.Shortcut.Common.Refresh}
             onAction={() => {
               const trimmed = text.trim();
               if (!trimmed) return;
-              const expanded = expandWords(trimmed.split(/\s+/), shorthands).join(" ");
+              const expanded = expandWords(
+                trimmed.split(/\s+/),
+                shorthands,
+              ).join(" ");
               const ws = wsRef.current;
               if (ws?.readyState === WS.OPEN) {
-                ws.send(JSON.stringify({ action: "speak_full", text: expanded }));
+                ws.send(
+                  JSON.stringify({ action: "speak_full", text: expanded }),
+                );
               }
             }}
           />
@@ -287,14 +357,33 @@ export default function SpeakCommand() {
             }}
           />
           <Action
-            title={mode === "realtime" ? "Switch to Sentence Mode" : "Switch to Realtime Mode"}
+            title={
+              mode === "realtime"
+                ? "Switch to Sentence Mode"
+                : "Switch to Realtime Mode"
+            }
             icon={Icon.Switch}
             shortcut={{ modifiers: ["cmd"], key: "m" }}
             onAction={() => {
               const next = mode === "realtime" ? "sentence" : "realtime";
               setMode(next);
               spokenWords.current = [];
-              showToast({ style: Toast.Style.Success, title: next === "realtime" ? "Realtime mode" : "Sentence mode" });
+              showToast({
+                style: Toast.Style.Success,
+                title: next === "realtime" ? "Realtime mode" : "Sentence mode",
+              });
+            }}
+          />
+          <Action
+            title={loggingEnabled ? "Disable Logging" : "Enable Logging"}
+            icon={loggingEnabled ? Icon.EyeDisabled : Icon.Eye}
+            shortcut={{ modifiers: ["cmd", "shift"], key: "l" }}
+            onAction={() => {
+              setLoggingEnabled((prev) => !prev);
+              showToast({
+                style: Toast.Style.Success,
+                title: loggingEnabled ? "Logging off" : "Logging on",
+              });
             }}
           />
           <Action
@@ -310,24 +399,39 @@ export default function SpeakCommand() {
             onAction={() => cycleVoice(-1)}
           />
           {log.length > 0 && (
-            <ActionPanel.Submenu title="Replay Log" icon={Icon.Clock} shortcut={{ modifiers: ["cmd"], key: "l" }}>
-              {log.slice().reverse().map((entry, i) => {
-                const time = entry.timestamp.substring(11, 16);
-                return (
-                  <Action
-                    key={i}
-                    title={`${time}  ${entry.text.length > 60 ? entry.text.substring(0, 57) + "…" : entry.text}`}
-                    icon={Icon.Play}
-                    onAction={() => {
-                      const expanded = expandWords(entry.text.split(/\s+/), shorthands).join(" ");
-                      const ws = wsRef.current;
-                      if (ws?.readyState === WS.OPEN) {
-                        ws.send(JSON.stringify({ action: "speak_full", text: expanded }));
-                      }
-                    }}
-                  />
-                );
-              })}
+            <ActionPanel.Submenu
+              title="Replay Log"
+              icon={Icon.Clock}
+              shortcut={{ modifiers: ["cmd"], key: "l" }}
+            >
+              {log
+                .slice()
+                .reverse()
+                .map((entry, i) => {
+                  const time = entry.timestamp.substring(11, 16);
+                  return (
+                    <Action
+                      key={i}
+                      title={`${time}  ${entry.text.length > 60 ? entry.text.substring(0, 57) + "…" : entry.text}`}
+                      icon={Icon.Play}
+                      onAction={() => {
+                        const expanded = expandWords(
+                          entry.text.split(/\s+/),
+                          shorthands,
+                        ).join(" ");
+                        const ws = wsRef.current;
+                        if (ws?.readyState === WS.OPEN) {
+                          ws.send(
+                            JSON.stringify({
+                              action: "speak_full",
+                              text: expanded,
+                            }),
+                          );
+                        }
+                      }}
+                    />
+                  );
+                })}
             </ActionPanel.Submenu>
           )}
         </ActionPanel>
@@ -335,20 +439,22 @@ export default function SpeakCommand() {
     >
       <Form.Description
         title=""
-        text={`${mode === "realtime" ? "Live" : "Sentence"} · ${VOICE_LABELS[voice] ?? voice} (${availableVoices.indexOf(voice) + 1}/${availableVoices.length})  ⌘M mode  ⌘R repeat  ⌘]/[ voice  ⌘⇧X stop`}
+        text={`${mode === "realtime" ? "Live" : "Sentence"} · ${VOICE_LABELS[voice] ?? voice} (${availableVoices.indexOf(voice) + 1}/${availableVoices.length}) · Log ${loggingEnabled ? "on" : "off"}  ⌘M mode  ⌘⇧L log  ⌘]/[ voice`}
       />
       <Form.TextArea
         id="text"
         title=""
-        placeholder={connected ? "Type here — words spoken on space, Enter to log …" : "Connecting to TTS server …"}
+        placeholder={
+          connected
+            ? "Type here — words spoken on space, Enter to log …"
+            : "Connecting to TTS server …"
+        }
         value={text}
         onChange={handleChange}
         enableMarkdown={false}
       />
       {log.length > 0 && <Form.Separator />}
-      {log.length > 0 && (
-        <Form.Description title="Log" text={logMarkdown} />
-      )}
+      {log.length > 0 && <Form.Description title="Log" text={logMarkdown} />}
     </Form>
   );
 }

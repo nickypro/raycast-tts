@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 import numpy as np
 import sounddevice as sd
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from piper.config import SynthesisConfig
 from piper import PiperVoice
 
 # ── config ───────────────────────────────────────────────────────────────────
@@ -27,7 +28,7 @@ AVAILABLE_VOICES = [
 # ── globals ──────────────────────────────────────────────────────────────────
 voices: dict[str, PiperVoice] = {}
 current_voice_name: str = DEFAULT_VOICE
-audio_queue: queue.Queue[tuple[str, str] | None] = queue.Queue()  # (text, voice_name) | None
+audio_queue: queue.Queue[tuple[str, str, float | None] | None] = queue.Queue()  # (text, voice_name, speed) | None
 stream: sd.OutputStream | None = None
 stream_lock = threading.Lock()
 worker_thread: threading.Thread | None = None
@@ -77,20 +78,20 @@ def audio_worker():
             stop_event.clear()
             continue
 
-        text, voice_name = item
+        text, voice_name, speed = item
 
-        # Coalesce: grab any additional queued items with the same voice
+        # Coalesce: grab any additional queued items with the same voice and speed
         parts = [text]
         while not audio_queue.empty():
             try:
                 extra = audio_queue.get_nowait()
                 if extra is None:
                     break
-                extra_text, extra_voice = extra
-                if extra_voice == voice_name:
+                extra_text, extra_voice, extra_speed = extra
+                if extra_voice == voice_name and extra_speed == speed:
                     parts.append(extra_text)
                 else:
-                    # Different voice — put it back and stop coalescing
+                    # Different voice or speed: put it back and stop coalescing
                     audio_queue.put(extra)
                     break
             except queue.Empty:
@@ -104,9 +105,12 @@ def audio_worker():
             continue
 
         ensure_stream(voice.config.sample_rate)
+        syn_config = None
+        if speed and speed > 0:
+            syn_config = SynthesisConfig(length_scale=1.0 / speed)
 
         try:
-            for chunk in voice.synthesize(phrase):
+            for chunk in voice.synthesize(phrase, syn_config=syn_config):
                 if stop_event.is_set():
                     stop_event.clear()
                     break
@@ -177,8 +181,11 @@ async def ws_endpoint(websocket: WebSocket):
 
             if action == "speak":
                 words = msg.get("words", [])
+                speed = msg.get("speed")
+                if not isinstance(speed, (int, float)):
+                    speed = None
                 if words:
-                    audio_queue.put((" ".join(words), current_voice_name))
+                    audio_queue.put((" ".join(words), current_voice_name, speed))
                     await websocket.send_text(
                         json.dumps({"status": "ok", "queued": len(words)})
                     )
@@ -186,7 +193,7 @@ async def ws_endpoint(websocket: WebSocket):
             elif action == "speak_full":
                 text = msg.get("text", "").strip()
                 if text:
-                    audio_queue.put((text, current_voice_name))
+                    audio_queue.put((text, current_voice_name, None))
                     await websocket.send_text(json.dumps({"status": "ok"}))
 
             elif action == "set_voice":

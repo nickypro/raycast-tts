@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { expandWord, expandWords, formatTime, formatTimeFull, detectWordsToSpeak } from "./logic";
+import {
+  expandWord,
+  expandWords,
+  formatTime,
+  formatTimeFull,
+  detectWordsToSpeak,
+} from "./logic";
 
 const shorthands: Record<string, string> = {
   brb: "be right back",
@@ -73,7 +79,12 @@ describe("detectWordsToSpeak", () => {
   });
 
   it("detects edited word at existing position", () => {
-    const result = detectWordsToSpeak("I want to go ", ["I", "wnat", "to", "go"]);
+    const result = detectWordsToSpeak("I want to go ", [
+      "I",
+      "wnat",
+      "to",
+      "go",
+    ]);
     expect(result.editedWords).toEqual(["want"]);
     expect(result.newWords).toEqual([]);
   });

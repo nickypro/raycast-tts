@@ -1,14 +1,24 @@
-export function expandWord(word: string, shorthands: Record<string, string>): string {
+export function expandWord(
+  word: string,
+  shorthands: Record<string, string>,
+): string {
   const lower = word.toLowerCase();
   return shorthands[lower] ?? word;
 }
 
-export function expandWords(words: string[], shorthands: Record<string, string>): string[] {
+export function expandWords(
+  words: string[],
+  shorthands: Record<string, string>,
+): string[] {
   return words.map((w) => expandWord(w, shorthands));
 }
 
 export function formatTime(date: Date): string {
-  return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return date.toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }
 
 export function formatTimeFull(date: Date): string {
@@ -21,7 +31,10 @@ export interface DetectResult {
   completedWords: string[];
 }
 
-export function detectWordsToSpeak(value: string, prev: string[]): DetectResult {
+export function detectWordsToSpeak(
+  value: string,
+  prev: string[],
+): DetectResult {
   const allWords = value.split(/\s+/).filter(Boolean);
   const endsWithSpace = /\s$/.test(value);
   const completedWords = endsWithSpace ? allWords : allWords.slice(0, -1);

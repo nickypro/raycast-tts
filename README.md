@@ -22,6 +22,7 @@ There are two modes:
 | **⌘]** / **⌘[** | Next / previous voice |
 | **⌘⇧X** | Stop playback and clear |
 | **⌘L** | Replay a line from the speech log |
+| **⌘⇧L** | Toggle speech logging on/off |
 
 ## Setup
 
@@ -36,7 +37,7 @@ There are two modes:
 
 ```bash
 # Clone
-git clone <this-repo> && cd RaycastTTS
+git clone https://github.com/nickypro/raycast-tts.git && cd raycast-tts
 
 # Python server dependencies
 cd server
@@ -96,7 +97,9 @@ Switch voices with **⌘]** / **⌘[**. Additional voices can be added by downlo
 
 ## Speech log
 
-Lines are saved to a log file at Raycast's extension support path when you press Enter or close the extension. The log persists across sessions and shows recent entries below the text input with timestamps. Use **⌘L** to replay any logged line.
+Lines are saved to a log file at Raycast's extension support path when you press Enter or close the extension. The log persists across sessions and shows recent entries below the text input with timestamps. Use **⌘L** to replay any logged line, or **⌘⇧L** to toggle logging on/off for the current session.
+
+Logging is on by default. Turn it off permanently via the extension's **Enable Logging** preference in Raycast (⌘K → Configure Extension).
 
 ## Project structure
 

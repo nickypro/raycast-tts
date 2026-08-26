@@ -15,6 +15,17 @@
       "mode": "view"
     }
   ],
+  "preferences": [
+    {
+      "name": "enableLogging",
+      "type": "checkbox",
+      "title": "Enable Logging",
+      "description": "Log spoken text to file with timestamps",
+      "required": false,
+      "default": true,
+      "label": "Save speech log"
+    }
+  ],
   "dependencies": {
     "@raycast/api": "^1.93.3",
     "@raycast/utils": "^1.19.1",
@@ -22,7 +33,7 @@
     "ws": "^8.19.0"
   },
   "devDependencies": {
-    "@raycast/eslint-config": "^1.0.11",
+    "@raycast/eslint-config": "^2.2.0",
     "@types/node": "22.13.10",
     "@types/react": "19.0.10",
     "eslint": "^9.22.0",

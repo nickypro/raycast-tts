@@ -6,4 +6,6 @@ server/.venv/
 server/venv/
 server/__pycache__/
 logs/
+logs
 *.log
+scripts/
